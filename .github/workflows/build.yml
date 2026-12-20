@@ -126,8 +126,7 @@ jobs:
           # updates are off: no request, a plain statement
           "$app/Contents/MacOS/Dota2Launcher" --data "$RUNNER_TEMP/data" --update-check | tee "$RUNNER_TEMP/update.txt"
           grep -q "turned off" "$RUNNER_TEMP/update.txt"
-          # cachetool without a game: its usage (exit 2) shows it starts
-          "$app/Contents/Helpers/cachetool" || test $? = 2
+          # cachetool loads the game's own MoltenVK (DYLD_LIBRARY_PATH), so it cannot start here; its architecture is checked above
           HOME="$RUNNER_TEMP/vrf" DOTNET_BUNDLE_EXTRACT_BASE_DIR="$RUNNER_TEMP/vrf" "$app/Contents/Helpers/vrf/Source2Viewer-CLI" --version
 
       - name: The shader lister runs inside the CLI (startup hook)
@@ -178,7 +177,6 @@ jobs:
           "$app/Contents/MacOS/Dota2Launcher" --help >/dev/null
           "$app/Contents/MacOS/Dota2Launcher" --data "$RUNNER_TEMP/data" --info
           "$app/Contents/MacOS/Dota2Launcher" --data "$RUNNER_TEMP/data" --system
-          "$app/Contents/Helpers/cachetool" || test $? = 2
           HOME="$RUNNER_TEMP/vrf" DOTNET_BUNDLE_EXTRACT_BASE_DIR="$RUNNER_TEMP/vrf" "$app/Contents/Helpers/vrf/Source2Viewer-CLI" --version
           out="$RUNNER_TEMP/hook"; mkdir -p "$out/home"
           set +e
