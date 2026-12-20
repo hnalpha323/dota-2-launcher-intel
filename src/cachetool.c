@@ -1,6 +1,8 @@
 // cachetool: work with Dota 2's MoltenVK pipeline cache blobs in a process that is NOT the game.
 // It loads the game's own libMoltenVK.dylib, so the data format and cache identity are the game's.
 //
+//   cachetool devices                          list the GPUs the game's MoltenVK reports, in its order, and
+//                                              the one this tool (and the app's replays) use: "chosen=<index>"
 //   cachetool info  <blob>                     print the cache header
 //   cachetool check <blob>                     exit 0 if the blob's header matches this Mac's
 //                                              GPU and MoltenVK (what the game checks), 1 if not
@@ -15,6 +17,12 @@
 //
 // Loading a blob makes MoltenVK compile every cached MSL source into a Metal library, so `merge`
 // also exercises Apple's Metal compiler for all entries (see docs/shader-cache.md).
+//
+// GPU choice (Intel port): a Mac with two GPUs (a MacBook Pro with Intel UHD + AMD Radeon) has two Vulkan devices.
+// The cache header carries the vendor and device ID, so a blob built on the wrong GPU is rejected by the game. The
+// device is chosen as: CACHETOOL_DEVICE_INDEX=<n> when set (the app passes the index it chose); otherwise the first
+// AMD device (vendor 0x1002), else the first device that is not Intel (0x8086), else device 0. Every run prints the
+// chosen device's name; `devices` prints them all.
 //
 // Exit codes: 0 success (for `check`: match), 1 `check` only: MISMATCH, 2 usage, 3 error (a file
 // that cannot be read or written, a Vulkan call that failed).
@@ -68,6 +76,41 @@ static void printHeader(const char* label, const unsigned char* d, size_t size) 
     printf("\n");
 }
 
+// The device to work on (see "GPU choice" at the top); with `list`, one line per device. Returns its index.
+#define MAX_DEVICES 8
+static int chooseDevice(VkInstance instance, VkPhysicalDevice* gpu, VkPhysicalDeviceProperties* props, int list) {
+    uint32_t count = MAX_DEVICES;
+    VkPhysicalDevice gpus[MAX_DEVICES];
+    VkResult r = vkEnumeratePhysicalDevices(instance, &count, gpus);
+    if (r < 0 || count == 0) die("vkEnumeratePhysicalDevices", r);
+    VkPhysicalDeviceProperties all[MAX_DEVICES];
+    int amd = -1, notIntel = -1;
+    for (uint32_t i = 0; i < count; i++) {
+        vkGetPhysicalDeviceProperties(gpus[i], &all[i]);
+        if (amd < 0 && all[i].vendorID == 0x1002) amd = (int)i;
+        if (notIntel < 0 && all[i].vendorID != 0x8086) notIntel = (int)i;
+        if (list) {
+            printf("gpu #%u: %s vendor=%#x device=%#x uuid=", i, all[i].deviceName, all[i].vendorID, all[i].deviceID);
+            for (int b = 0; b < 16; b++) printf("%02X", all[i].pipelineCacheUUID[b]);
+            printf("\n");
+        }
+    }
+    int chosen = amd >= 0 ? amd : notIntel >= 0 ? notIntel : 0;
+    const char* forced = getenv("CACHETOOL_DEVICE_INDEX");
+    if (forced && *forced) {
+        char* end = NULL;
+        long i = strtol(forced, &end, 10);
+        if (*end || i < 0 || i >= (long)count) {
+            fprintf(stderr, "cachetool: CACHETOOL_DEVICE_INDEX=%s is not a device of the %u found\n", forced, count);
+            exit(3);
+        }
+        chosen = (int)i;
+    }
+    *gpu = gpus[chosen];
+    *props = all[chosen];
+    return chosen;
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && !strcmp(argv[1], "info")) {
         size_t size;
@@ -75,10 +118,11 @@ int main(int argc, char** argv) {
         printHeader(argv[2], data, size);
         return 0;
     }
+    int listDevices = argc == 2 && !strcmp(argv[1], "devices");
     int check = argc == 3 && !strcmp(argv[1], "check");
     int prime = argc == 3 && !strcmp(argv[1], "prime");
-    if (!check && !prime && (argc < 4 || strcmp(argv[1], "merge"))) {
-        fprintf(stderr, "usage: cachetool info <blob> | check <blob> | prime <blob> | merge <out.blob> <in.blob>...\n");
+    if (!listDevices && !check && !prime && (argc < 4 || strcmp(argv[1], "merge"))) {
+        fprintf(stderr, "usage: cachetool devices | info <blob> | check <blob> | prime <blob> | merge <out.blob> <in.blob>...\n");
         return 2;
     }
 
@@ -87,15 +131,13 @@ int main(int argc, char** argv) {
     VkInstance instance;
     VkResult r = vkCreateInstance(&ici, NULL, &instance);
     if (r) die("vkCreateInstance", r);
-    uint32_t count = 1;
     VkPhysicalDevice gpu;
-    r = vkEnumeratePhysicalDevices(instance, &count, &gpu);
-    if (r < 0 || count == 0) die("vkEnumeratePhysicalDevices", r);
     VkPhysicalDeviceProperties props;
-    vkGetPhysicalDeviceProperties(gpu, &props);
-    printf("device: %s vendor=%#x device=%#x uuid=", props.deviceName, props.vendorID, props.deviceID);
+    int chosen = chooseDevice(instance, &gpu, &props, listDevices);
+    printf("device: #%d %s vendor=%#x device=%#x uuid=", chosen, props.deviceName, props.vendorID, props.deviceID);
     for (int i = 0; i < 16; i++) printf("%02X", props.pipelineCacheUUID[i]);
     printf("\n");
+    if (listDevices) { printf("chosen=%d\n", chosen); return 0; }
     if (check) { // same fields the game compares before it uses a blob
         size_t size;
         unsigned char* data = readFile(argv[2], &size);

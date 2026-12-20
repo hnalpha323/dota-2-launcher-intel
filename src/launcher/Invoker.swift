@@ -185,6 +185,10 @@ func rebuildWithInvoker(progress: @escaping (RebuildProgress) -> Void) -> String
     }
     if let reason = interrupted() { return reason }
     log("rebuild: \(rebuildWayName)")
+    // Intel port: the GPU the caches are built for (Core.swift, vulkanDevices)
+    let gpuText: String
+    if let d = chosenVulkanDevice() { gpuText = "#\(d.index) \(d.name)" } else { gpuText = "unknown (\(vulkanDevices.problem ?? "?")); MoltenVK's first device" }
+    log("rebuild: for GPU \(gpuText)")
     let quality = shaderQuality() // once: export, stamp and derivation at the same level
     var plan = RebuildPlan(kind: startingPlanKind(quality: quality), quality: quality) // for the window's bar (reporting only)
     reportStep(progress, plan, .export, nil)

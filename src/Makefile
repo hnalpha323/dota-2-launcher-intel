@@ -1,13 +1,34 @@
 # Builds Dota2Launcher.app and the helper programs bundled inside it. The helpers are x86_64 like
 # the game; they link against the x86_64 Fossilize build and against capture-hook/libMoltenVK.tbd, a
-# text stub for the game's MoltenVK, so the build needs no Dota install. The launcher itself is
-# native arm64.
+# text stub for the game's MoltenVK, so the build needs no Dota install.
+# Intel port: the launcher itself is x86_64 too (upstream builds it for arm64), so the whole app runs natively on an
+# Intel Mac. The experimental KosmicKrisp and text-library options and game-launch are not built or bundled: they load
+# code into the game, and this port only uses the default mode.
 GAMEBIN ?= $(HOME)/Library/Application Support/Steam/steamapps/common/dota 2 beta/game/bin/osx64
 FOZ ?= ../vendor/Fossilize
 LAUNCHER := bin/Dota2Launcher.app
 X86 := -arch x86_64 -mmacosx-version-min=12.0 -O2 -Wall -ffile-prefix-map=$(abspath ..)=.
 
 all: bin/cachetool bin/fozsynth launcher
+
+# Intel port: the name, bundle identifier and repository of this build, written into bin/BuildInfo.swift (the app and
+# the tests read them). FORK_REPO is <owner>/<repo> on GitHub (CI passes $GITHUB_REPOSITORY); by default the origin
+# remote of this clone. The bundle identifier differs from upstream's (io.github.vprodan.dota-2-launcher), so macOS keeps
+# this app's settings apart and nobody confuses the two.
+FORK_REPO ?= $(or $(shell git remote get-url origin 2>/dev/null | sed -n 's#^.*github\.com[:/]\([^/]*/[^/.]*\)\(\.git\)\{0,1\}$$#\1#p'),unknown/dota-2-launcher)
+# a clone of upstream itself is not the port's repository: no links or bundle identifier of upstream's in this build
+ifeq ($(FORK_REPO),vprodan/dota-2-launcher)
+override FORK_REPO := unknown/dota-2-launcher
+endif
+FORK_OWNER := $(shell echo '$(FORK_REPO)' | cut -d/ -f1 | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n-' '-')
+APP_DISPLAY_NAME := Dota 2 Launcher Intel
+BUNDLE_ID := io.github.$(FORK_OWNER).dota-2-launcher-intel
+bin/BuildInfo.swift: FORCE
+	@mkdir -p bin
+	@printf '%s\n' '// Written by src/Makefile (Intel port); not in git.' \
+		'let buildRepository = "$(FORK_REPO)"' 'let buildAppName = "$(APP_DISPLAY_NAME)"' 'let buildBundleIdentifier = "$(BUNDLE_ID)"' > $@.new
+	@if cmp -s $@.new $@; then rm $@.new; else mv $@.new $@; fi
+FORCE:
 
 # Fossilize's static libraries (built by the top-level `make`).
 FOZLIBS := $(FOZ)/build-x86_64/libfossilize.a $(FOZ)/build-x86_64/libminiz.a
@@ -45,7 +66,14 @@ $(HELPER)/Contents/MacOS/rebuildshaders: $(FOZ)/build-x86_64/cli/fossilize-repla
 		'<key>CFBundleIconFile</key><string>AppIcon</string><key>CFBundleIconName</key><string>AppIcon</string>' \
 		'<key>CFBundlePackageType</key><string>APPL</string>' '</dict></plist>' > $(HELPER)/Contents/Info.plist
 launcher: $(LAUNCHER)/Contents/MacOS/Dota2Launcher $(HELPER)/Contents/MacOS/rebuildshaders \
-	$(LAUNCHER)/Contents/Resources/AppIcon.icns $(HELPER)/Contents/Resources/AppIcon.icns bundled kosmickrisp textlibs gamelaunch
+	$(LAUNCHER)/Contents/Resources/AppIcon.icns $(HELPER)/Contents/Resources/AppIcon.icns bundled no-experimental
+
+# Intel port: never bundle the experimental options or game-launch, even if vendor/kosmickrisp or vendor/textlibs exist
+# from another build; an old bundle loses them here.
+no-experimental:
+	@rm -rf $(LAUNCHER)/Contents/Helpers/kosmickrisp $(LAUNCHER)/Contents/Resources/kosmickrisp \
+		$(LAUNCHER)/Contents/Helpers/textlibs $(LAUNCHER)/Contents/Resources/textlibs $(LAUNCHER)/Contents/Helpers/textlibs-gate \
+		$(LAUNCHER)/Contents/Helpers/game-launch
 
 # Everything else the app needs at run time is copied into it, so the app can be moved anywhere: the cache
 # tool, the pipeline-database helper (fozsynth), Invoker's built-in engine table and tier table, and the shader lister that
@@ -77,86 +105,18 @@ $(LAUNCHER)/Contents/Helpers/vrf/Source2Viewer-CLI: ../vendor/vrf/Source2Viewer-
 		case "$$v" in $(VRF_VERSION).*) ;; *) echo "src: vendor/vrf is ValveResourceFormat '$$v', want $(VRF_VERSION) (delete vendor/vrf and run make)" >&2; exit 1;; esac
 	rm -rf $(LAUNCHER)/Contents/Helpers/vrf
 	mkdir -p $(LAUNCHER)/Contents/Helpers/vrf
-	cp -c ../vendor/vrf/Source2Viewer-CLI ../vendor/vrf/*.dylib $(LAUNCHER)/Contents/Helpers/vrf/
+	cp ../vendor/vrf/Source2Viewer-CLI $(LAUNCHER)/Contents/Helpers/vrf/
+	@# Intel port: the CLI is built from source for osx-x64 (top-level Makefile); its native libraries, if any, come along
+	for f in ../vendor/vrf/*.dylib; do [ -e "$$f" ] && cp "$$f" $(LAUNCHER)/Contents/Helpers/vrf/; done; true
 	chmod 644 $(LAUNCHER)/Contents/Helpers/vrf/*
 	chmod 755 $(LAUNCHER)/Contents/Helpers/vrf/Source2Viewer-CLI
+	@# every program and library in the folder must be x86_64 (an arm64-only file would fail on an Intel Mac)
+	@for f in $(LAUNCHER)/Contents/Helpers/vrf/Source2Viewer-CLI $(LAUNCHER)/Contents/Helpers/vrf/*.dylib; do \
+		[ -e "$$f" ] || continue; a="$$(lipo -archs "$$f" 2>/dev/null)"; \
+		case " $$a " in *" x86_64 "*) ;; *) echo "src: $$f is '$$a', not x86_64" >&2; exit 1;; esac; done
 	touch $@
-# The experimental KosmicKrisp option (docs/MAINTAINING.md, "KosmicKrisp (experimental)"). Bundled only when the
-# top-level `make kosmickrisp` has built the driver into vendor/kosmickrisp/out; without it the app has no KosmicKrisp
-# row and nothing of it is in the bundle. Helpers/kosmickrisp/: the shim (libMoltenVK.dylib, x86_64 like the game),
-# the Khronos loader and the driver (x86_64). Resources/kosmickrisp/build.txt says what the driver was built from (text
-# stays out of Helpers). The game is started by Helpers/game-launch (below).
-KK_OUT := ../vendor/kosmickrisp/out
-KK_DIR := $(LAUNCHER)/Contents/Helpers/kosmickrisp
-KK_HAVE := $(wildcard $(KK_OUT)/libvulkan_kosmickrisp.dylib)
-ifneq ($(KK_HAVE),)
-kosmickrisp: $(KK_DIR)/libMoltenVK.dylib $(KK_DIR)/libvulkan.1.dylib $(KK_DIR)/libvulkan_kosmickrisp.dylib \
-	$(LAUNCHER)/Contents/Resources/kosmickrisp/build.txt
-	@rm -f $(KK_DIR)/kk-launch # its place before 2026-12-01 (now Helpers/game-launch)
-else
-kosmickrisp:
-	@rm -rf $(KK_DIR) $(LAUNCHER)/Contents/Resources/kosmickrisp
-endif
-bin/kosmickrisp/libMoltenVK.dylib: kosmickrisp/shim.c
-	@mkdir -p $(dir $@)
-	xcrun --sdk macosx clang $(X86) -Wextra -Wno-unused-parameter -I$(FOZ)/khronos -dynamiclib -install_name libMoltenVK.dylib \
-		-fvisibility=hidden $< -o $@
-$(KK_DIR)/libMoltenVK.dylib: $(KK_DIR)/%: bin/kosmickrisp/%
-	@mkdir -p $(dir $@) && cp $< $@
-$(KK_DIR)/libvulkan.1.dylib $(KK_DIR)/libvulkan_kosmickrisp.dylib: $(KK_DIR)/%: $(KK_OUT)/%
-	@mkdir -p $(dir $@) && cp -c $< $@
-$(LAUNCHER)/Contents/Resources/kosmickrisp/build.txt: $(KK_OUT)/build.txt
-	@mkdir -p $(dir $@) && cp $< $@
-
-# The experimental text libraries (TextLibs.swift): rebuilt copies of some of the game's text libraries (the same
-# versions, compiled with optimisation), which the top-level `make textlibs` leaves in TEXTLIBS_OUT with libraries.txt
-# (their file names, one per line), build.txt (what they were built from) and known.txt (the SHA-256 of the game files
-# they were checked against). Bundled only when libraries.txt, every library it names and known.txt are there:
-# Helpers/textlibs/ (the libraries, x86_64), Resources/textlibs/ (libraries.txt, build.txt, known.txt; text stays out of
-# Helpers). The two folders are made again on every build, so they hold exactly what TEXTLIBS_OUT names. Without them
-# the app has no row and nothing of it is in the bundle. Their licences go into Resources/licenses with `make dist`
-# (top-level Makefile).
-TEXTLIBS_OUT ?= ../vendor/textlibs/out
-TL_DIR := $(LAUNCHER)/Contents/Helpers/textlibs
-TL_RES := $(LAUNCHER)/Contents/Resources/textlibs
-TL_LIBS := $(if $(wildcard $(TEXTLIBS_OUT)/libraries.txt),$(shell cat '$(TEXTLIBS_OUT)/libraries.txt'))
-TL_MISSING := $(filter-out $(notdir $(wildcard $(addprefix $(TEXTLIBS_OUT)/,$(TL_LIBS)))),$(TL_LIBS))
-TL_HAVE := $(if $(and $(TL_LIBS),$(wildcard $(TEXTLIBS_OUT)/known.txt)),$(if $(TL_MISSING),,yes))
-# The app's own check after a Dota update changed one of the game's text files (TextLibs.swift): the identity gate's
-# behaviour checks (textlibs/gate.sh into Resources/textlibs/) and their test programs (TEXTLIBS_OUT/gate/, built by
-# textlibs/gate-build.sh, into Helpers/textlibs-gate/). Without them the app checks symbols only.
-TL_GATE := $(LAUNCHER)/Contents/Helpers/textlibs-gate
-TL_GATE_PROGRAMS := textbench ftglyphs pangocases prewarmguard
-TL_GATE_HAVE := $(if $(TL_HAVE),$(if $(filter-out $(notdir $(wildcard $(TEXTLIBS_OUT)/gate/*)),$(TL_GATE_PROGRAMS)),,yes))
-.PHONY: textlibs
-textlibs:
-	@rm -rf $(TL_DIR) $(TL_RES) $(TL_GATE)
-ifneq ($(TL_HAVE),)
-	@mkdir -p $(TL_DIR) $(TL_RES)
-	@for l in $(TL_LIBS); do cp '$(TEXTLIBS_OUT)'/$$l $(TL_DIR)/; done
-	@cp '$(TEXTLIBS_OUT)/libraries.txt' '$(TEXTLIBS_OUT)/known.txt' $(TL_RES)/
-	@if [ -f '$(TEXTLIBS_OUT)/build.txt' ]; then cp '$(TEXTLIBS_OUT)/build.txt' $(TL_RES)/; fi
-endif
-ifneq ($(TL_GATE_HAVE),)
-	@mkdir -p $(TL_GATE)
-	@for t in $(TL_GATE_PROGRAMS); do cp '$(TEXTLIBS_OUT)'/gate/$$t $(TL_GATE)/; done
-	@cp textlibs/gate.sh $(TL_RES)/
-endif
-
-# game-launch (launch/game-launch.c; arm64): starts the game as dota.sh does, with the KosmicKrisp shim's folder and/or
-# the text libraries' folder first in DYLD_LIBRARY_PATH. In the bundle whenever either option is.
-GAME_LAUNCH := $(LAUNCHER)/Contents/Helpers/game-launch
-ifneq ($(KK_HAVE)$(TL_HAVE),)
-gamelaunch: $(GAME_LAUNCH)
-else
-gamelaunch:
-	@rm -f $(GAME_LAUNCH)
-endif
-bin/game-launch: launch/game-launch.c
-	@mkdir -p $(dir $@)
-	xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=12.0 -O2 -Wall -Wextra $< -o $@
-$(GAME_LAUNCH): bin/game-launch
-	@mkdir -p $(dir $@) && cp $< $@
+# Intel port: the experimental KosmicKrisp option, the experimental text libraries and game-launch (launch/game-launch.c,
+# arm64-only) are not built here; see no-experimental above. Their sources stay in the tree, unused by this build.
 
 $(LAUNCHER)/Contents/Helpers/cachetool: bin/cachetool
 	@mkdir -p $(dir $@) && cp $< $@
@@ -223,10 +183,12 @@ define LAUNCHER_PLIST
 		'<key>LSMinimumSystemVersion</key><string>12.0</string>' \
 		'<key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/>' '</dict></plist>' > $(1)/Contents/Info.plist
 endef
-$(LAUNCHER)/Contents/MacOS/Dota2Launcher: $(addprefix launcher/,$(LAUNCHER_SOURCES))
+# Intel port: x86_64 (the Mac it is for is an Intel Mac). MetalFX is linked weakly: it exists from macOS 13, and the
+# app says 12.0; every newer API is behind #available (the compiler refuses one that is not).
+$(LAUNCHER)/Contents/MacOS/Dota2Launcher: $(addprefix launcher/,$(LAUNCHER_SOURCES)) bin/BuildInfo.swift
 	@mkdir -p $(LAUNCHER)/Contents/MacOS
-	xcrun --sdk macosx swiftc -O -target arm64-apple-macos12.0 $^ -o $@
-	$(call LAUNCHER_PLIST,$(LAUNCHER),io.github.vprodan.dota-2-launcher,Dota 2 Launcher)
+	xcrun --sdk macosx swiftc -O -target x86_64-apple-macos12.0 -Xlinker -weak_framework -Xlinker MetalFX $^ -o $@
+	$(call LAUNCHER_PLIST,$(LAUNCHER),$(BUNDLE_ID),$(APP_DISPLAY_NAME))
 
 # Required: VcsExport.dll, a .NET startup hook for the ValveResourceFormat CLI that reads the game's
 # shaders, materials, models and particle effects for the rebuild (the Invoker export and module extraction).
@@ -250,15 +212,16 @@ bin/VcsExport.dll: VcsExport.cs
 test: bin/tests/incremental-tests bin/tests/rules-tests
 	bin/tests/incremental-tests
 	bin/tests/rules-tests
-bin/tests/incremental-tests: launcher/Incremental.swift launcher/Help.swift launcher/FontsDerive.swift launcher/MachO.swift tests/main.swift
+# Intel port: built for x86_64 like the app (on an Apple Silicon build machine they run under Rosetta).
+bin/tests/incremental-tests: launcher/Incremental.swift launcher/Help.swift launcher/FontsDerive.swift launcher/MachO.swift tests/main.swift bin/BuildInfo.swift
 	@mkdir -p bin/tests
-	xcrun --sdk macosx swiftc -O -target arm64-apple-macos12.0 $^ -o $@
+	xcrun --sdk macosx swiftc -O -target x86_64-apple-macos12.0 $^ -o $@
 # Invoker's shader-quality and tier table rules (invoker-rules.h) on fixtures; C++ only (no Swift): `make -C src bin/tests/rules-tests`.
 bin/tests/rules-tests: tests/rules.cpp invoker-rules.h
 	@mkdir -p bin/tests
-	xcrun --sdk macosx clang++ -std=gnu++14 -O1 $< -o $@
+	xcrun --sdk macosx clang++ -arch x86_64 -mmacosx-version-min=12.0 -std=gnu++14 -O1 $< -o $@
 
 clean:
 	rm -rf bin
-.PHONY: all launcher bundled kosmickrisp textlibs gamelaunch vcsexport test clean
+.PHONY: all launcher bundled no-experimental vcsexport test clean FORCE
 .PHONY: readme-icons

@@ -34,10 +34,11 @@ func rebuildHelp(unavailable: String?, releasesPage: String) -> HelpText? {
     guard let reason = unavailable else { return nil }
     return HelpText(title: "This copy of the app cannot build the shader caches",
                     intro: "Missing: \(reason). Get a complete copy:",
-                    steps: ["Download the zip from the Releases page, unpack it and move Dota 2 Launcher.app to Applications.",
+                    steps: ["Download the zip from the latest successful build of this port (its Actions page), unpack it and move " +
+                            "\(buildAppName).app to Applications.",
                             "Open it. The first time, allow it under System Settings > Privacy & Security > Open Anyway.",
-                            "Or build it from a git clone: make install (needs Xcode, cmake, ninja and the .NET 9 SDK)."],
-                    linkTitle: "Open the Releases page", linkURL: releasesPage)
+                            "Or build it from a git clone of the port: make install (needs Xcode, cmake, ninja, the .NET 9 and 11 SDKs)."],
+                    linkTitle: "Open the build page", linkURL: releasesPage)
 }
 
 /// "Build the full set" while Dota runs or other work of the app is running: the rest is built with Dota closed and
@@ -302,7 +303,7 @@ func cleanCacheConfirmation(plan: [CleanStep], bytes: Int, quality: Int, estimat
         "file puts it back; Remove leaves no cache file there, and the kept one goes too." : ""
     let body = "This removes \(wordList(what)).\(size) The game files the app read are kept.\(choice)\n\n" +
         "Dota is then back to stock: its first start takes minutes and fights hitch the first time effects appear, until the " +
-        "shaders are rebuilt. A rebuild at shader quality \(quality) takes \(estimate) on an M4 Pro, with Dota closed. \(next)"
+        "shaders are rebuilt. A rebuild at shader quality \(quality) takes \(estimate) on an M4 Pro (longer on Intel), with Dota closed. \(next)"
     return ConfirmText(title: "Remove the shader caches?", body: body, confirm: "Remove", cancel: "Keep the caches",
                        alternative: restorable ? "Restore the game's file" : nil)
 }
@@ -1229,7 +1230,8 @@ struct LaunchSettings: Equatable {
     var metalHUD = false         // MTL_HUD_ENABLED=1 in the game's environment
     var novid = false            // -novid
     var threads = 0              // -threads <n>; 0: unset (the game decides)
-    var prewarmPanorama = false  // -prewarm_panorama
+    // Intel port: no -prewarm_panorama switch. It was in the owner's options when the game began to fail at launch
+    // with VK_ERROR_DEVICE_LOST on a MacBook Pro with an AMD Radeon Pro 5500M, so this build never adds it.
     var console = false          // -console
     var anyOn: Bool { self != LaunchSettings() }
 }
@@ -1248,27 +1250,26 @@ let launchSwitches: [LaunchSwitch] = [
     LaunchSwitch(key: "launchMetalHUD", title: "Metal HUD", adds: [],
                  description: "Apple's FPS and GPU overlay. Read at game start: restart the game to change it."),
     LaunchSwitch(key: "launchNovid", title: "Skip the intro video", adds: ["-novid"], description: "Starts without Valve's intro video."),
-    LaunchSwitch(key: "launchPrewarmPanorama", title: "Prewarm the interface", adds: ["-prewarm_panorama"],
-                 description: "Passed to the game as is; its effect was not measured."),
     LaunchSwitch(key: "launchConsole", title: "Developer console", adds: ["-console"], description: "Turns on the game's developer console."),
 ]
 
 /// The settings from their keys (UserDefaults' values, read by the caller: `bool(key)`, `int(launchThreadsKey)`).
 func launchSettings(bool: (String) -> Bool, threads: Int) -> LaunchSettings {
     LaunchSettings(metalHUD: bool("launchMetalHUD"), novid: bool("launchNovid"), threads: max(0, threads),
-                   prewarmPanorama: bool("launchPrewarmPanorama"), console: bool("launchConsole"))
+                   console: bool("launchConsole"))
 }
 
-/// The game threads popup: "Unset" (the game decides), then 1 to the Mac's logical CPU count; 8 is marked as the
-/// measured one (FINDINGS 2026-11-30 and 2026-12-01: about +1.5% average FPS, the 1% low not resolved). Item i (i >= 1) is i threads.
+/// The game threads popup: "Unset" (the game decides), then 1 to the Mac's logical CPU count. Item i (i >= 1) is i threads.
+/// Intel port: no item is marked as measured; 8 was measured only on the author's M4 Pro (FINDINGS 2026-11-30 and
+/// 2026-12-01: about +1.5% average FPS), never on an Intel Mac.
 func launchThreadsChoices(logicalCPUs: Int) -> [String] {
-    ["Unset"] + (1...max(1, logicalCPUs)).map { $0 == 8 ? "8 (measured)" : String($0) }
+    ["Unset"] + (1...max(1, logicalCPUs)).map { String($0) }
 }
 
 let launchThreadsTitle = "Game threads"
 /// The line under the popup; `steam`: a -threads value in Steam's own options (the app's choice replaces it).
-func launchThreadsDescription(stockThreads: Int = 11, steam: Int?) -> String {
-    let base = "Worker threads for the game. Unset: the game decides (\(stockThreads) here). Best measured: 8 (about 1.5% more FPS)."
+func launchThreadsDescription(steam: Int?) -> String {
+    let base = "Worker threads for the game. Unset: the game decides. Not measured on Intel (8 was best on an M4 Pro)."
     guard let steam = steam else { return base }
     return base + " Steam's options hold -threads \(steam); a choice here replaces it."
 }
@@ -1278,7 +1279,6 @@ func launchSettingsArguments(_ s: LaunchSettings) -> [String] {
     var out: [String] = []
     if s.novid { out.append("-novid") }
     if s.threads > 0 { out += ["-threads", String(s.threads)] }
-    if s.prewarmPanorama { out.append("-prewarm_panorama") }
     if s.console { out.append("-console") }
     return out
 }
@@ -1807,14 +1807,20 @@ func sectionsOverflow(content: Double, shown: Double) -> Bool { shown < content 
 
 // MARK: - The app's own updates (AppUpdate.swift: the check, the download, the install)
 
-/// The repository the app updates from: its releases' API, pages and downloads.
-let updateRepository = "vprodan/dota-2-launcher"
+/// The repository the app updates from: its releases' API, pages and downloads. Intel port: this build's own repository
+/// (BuildInfo.swift, written by src/Makefile from FORK_REPO), never upstream's, whose releases are Apple Silicon builds.
+let updateRepository = buildRepository
+/// Intel port: the app's own updates are off: no check, no menu items, no window line, no install, no network request.
+/// The upstream releases are Apple Silicon builds, and an install over this app would replace the port. A new version of
+/// the port comes from building it again (its README, "Updating").
+let appUpdatesEnabled = false
+let appUpdatesOffText = "updates are turned off in this build (Intel port): it never checks for or installs another version"
 /// "Update Automatically" in the app menu (until 2026-12-02 "Check for updates automatically" in Advanced settings >
 /// Updates; same key; UserDefaults). On by default: the check only reads a public page of github.com and sends nothing
 /// about the user or the Mac; an update found is still installed only on the user's click and confirmation. Off: nothing
 /// contacts the network unless Check for Updates... is chosen.
 let updateCheckKey = "updateCheck"
-let updateCheckDefault = true
+let updateCheckDefault = false // Intel port: off (appUpdatesEnabled is false as well)
 let updateCheckTip = "Asks github.com once a day whether a newer version exists. Nothing about you or this Mac is sent."
 let checkForUpdatesTitle = "Check for Updates..."
 let updateAutomaticallyTitle = "Update Automatically"
@@ -1850,7 +1856,7 @@ let updateRetryInterval: TimeInterval = 3600
 let updateMaxZipBytes = 1_000_000_000
 let updateMaxUnpackedBytes = 3_000_000_000
 /// The one app a release zip holds, at its top.
-let updateAppFolder = "Dota 2 Launcher.app"
+let updateAppFolder = "\(buildAppName).app" // Intel port: this build's name (updates are off)
 
 /// A version as numbers: "1.0.10" -> [1, 0, 10]. One leading "v" is allowed (a tag); two to four parts of digits only,
 /// each at most six long. Anything else (letters, "1.2.0-beta", "", "1..2") is nil and never newer.

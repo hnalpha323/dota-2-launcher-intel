@@ -47,6 +47,7 @@ struct SystemFacts: Codable {
     var gpuName: String?
     var gpuRecommendedMaxWorkingSetBytes: UInt64?
     var gpuHasUnifiedMemory: Bool?
+    var gpus: [String] = []         // every Metal device (MTLCopyAllDevices; Intel port: dual-GPU MacBook Pros list two)
     var metalFXSpatial: Bool        // MTLFXSpatialScalerDescriptor.supportsDevice
     var metalFXTemporal: Bool       // MTLFXTemporalScalerDescriptor.supportsDevice
     var metalFXFrameInterpolation: Bool // MTLFXFrameInterpolatorDescriptor.supportsDevice (macOS 26+)
@@ -82,13 +83,27 @@ func coreCounts() -> (performance: Int, efficiency: Int) {
     return (performance, efficiency)
 }
 
-/// GPU core count from the GPU driver's IORegistry entry (public IOKit; Apple Silicon only).
+/// GPU core count from the GPU driver's IORegistry entry (public IOKit; Apple Silicon only: an Intel Mac has no
+/// AGXAccelerator, so this is nil there and the reports leave the count out).
 func gpuCoreCount() -> Int? {
     let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator"))
     guard service != 0 else { return nil }
     defer { IOObjectRelease(service) }
     let value = IORegistryEntryCreateCFProperty(service, "gpu-core-count" as CFString, kCFAllocatorDefault, 0)
     return (value?.takeRetainedValue() as? NSNumber)?.intValue
+}
+
+/// Every Metal device with what tells them apart on a dual-GPU Mac (Intel port): low power (integrated), removable
+/// (eGPU), headless.
+func allMetalDeviceNames() -> [String] {
+    MTLCopyAllDevices().map { d in
+        var traits: [String] = []
+        if d.isLowPower { traits.append("integrated") }
+        if d.isRemovable { traits.append("removable") }
+        if d.isHeadless { traits.append("headless") }
+        if !d.hasUnifiedMemory { traits.append(String(format: "%.0f GB VRAM", Double(d.recommendedMaxWorkingSetSize) / 1_073_741_824)) }
+        return d.name + (traits.isEmpty ? "" : " (" + traits.joined(separator: ", ") + ")")
+    }
 }
 
 func metalFXSupport(_ device: MTLDevice?) -> (spatial: Bool, temporal: Bool, interpolation: Bool) {
@@ -141,6 +156,7 @@ func readSystemFacts() -> SystemFacts {
         physicalMemoryBytes: ProcessInfo.processInfo.physicalMemory,
         gpuName: device?.name, gpuRecommendedMaxWorkingSetBytes: device?.recommendedMaxWorkingSetSize,
         gpuHasUnifiedMemory: device?.hasUnifiedMemory,
+        gpus: allMetalDeviceNames(),
         metalFXSpatial: fx.spatial, metalFXTemporal: fx.temporal, metalFXFrameInterpolation: fx.interpolation,
         displays: readDisplays())
 }
@@ -283,11 +299,13 @@ private func mib(_ bytes: UInt64) -> String { String(format: "%.0f MB", Double(b
 func systemReportText(_ facts: SystemFacts, _ sample: SystemSample) -> String {
     var lines = [
         "macOS: \(facts.macOSVersion)",
-        "chip: \(facts.chip), \(facts.performanceCores) performance + \(facts.efficiencyCores) efficiency cores" +
+        "chip: \(facts.chip), " + (facts.efficiencyCores == 0 ? "\(facts.performanceCores) cores" // Intel: one kind of core
+            : "\(facts.performanceCores) performance + \(facts.efficiencyCores) efficiency cores") +
             (facts.gpuCores.map { ", \($0) GPU cores" } ?? ""),
         "memory: \(gib(facts.physicalMemoryBytes))" +
             (facts.gpuRecommendedMaxWorkingSetBytes.map { ", GPU recommended working set \(gib($0))" } ?? ""),
-        "GPU: \(facts.gpuName ?? "none")\(facts.gpuHasUnifiedMemory == true ? " (unified memory)" : "")",
+        "GPU: \(facts.gpuName ?? "none")\(facts.gpuHasUnifiedMemory == true ? " (unified memory)" : "")" +
+            (facts.gpus.count > 1 ? "; all GPUs: " + facts.gpus.joined(separator: ", ") : ""),
         "MetalFX: spatial \(facts.metalFXSpatial ? "yes" : "no"), temporal \(facts.metalFXTemporal ? "yes" : "no"), " +
             "frame interpolation \(facts.metalFXFrameInterpolation ? "yes" : "no")",
     ]
@@ -352,7 +370,7 @@ final class SystemInfoFeature: WindowFeature {
 }
 
 final class SystemRows: FlippedView {
-    static let rows = ["Display", "Memory", "Pressure", "Thermal"]
+    static let rows = ["Display", "GPU", "Memory", "Pressure", "Thermal"]
     private var values: [String: NSTextField] = [:]
     private lazy var facts = readSystemFacts()
     private let sampler = SystemSampler()
@@ -404,6 +422,8 @@ final class SystemRows: FlippedView {
         } else {
             set("Display", "unknown")
         }
+        // Intel port: the GPU the shader caches are built for (the game's MoltenVK, Core.swift), else Metal's default
+        set("GPU", chosenVulkanDevice().map { "\($0.name) (the shader caches are built for it)" } ?? facts.gpuName ?? "unknown")
         set("Memory", "\(gib(facts.physicalMemoryBytes))" + (facts.gpuRecommendedMaxWorkingSetBytes.map { ", GPU up to \(gib($0))" } ?? ""))
         set("Pressure", "\(sample.memoryPressure.rawValue), \(gib(sample.compressedBytes)) compressed" +
             (sample.swapUsedBytes == 0 ? "" : ", swap \(gib(sample.swapUsedBytes))"))

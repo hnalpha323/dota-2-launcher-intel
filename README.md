@@ -1,16 +1,22 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-icon-Dark.png"><img src="docs/images/launcher-icon-Default.png" width="128" alt="Dota 2 Launcher app icon"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/launcher-icon-Dark.png"><img src="docs/images/launcher-icon-Default.png" width="128" alt="Dota 2 Launcher Intel app icon"></picture></p>
 
-<h1 align="center">Dota 2 Launcher</h1>
+<h1 align="center">Dota 2 Launcher Intel</h1>
 
-<p align="center"><b>Smooth Dota 2 on Apple Silicon.</b><br>Complete shader caches, so team fights hitch far less.</p>
+<p align="center"><b>An Intel Mac port of <a href="https://github.com/vprodan/dota-2-launcher">Dota 2 Launcher</a> by vprodan.</b><br>Complete shader caches for Dota 2 on an Intel Mac with an AMD GPU. Not measured on Intel yet.</p>
 
-<p align="center">
-<a href="https://github.com/vprodan/dota-2-launcher/actions/workflows/build.yml"><img src="https://github.com/vprodan/dota-2-launcher/actions/workflows/build.yml/badge.svg" alt="build"></a>
-<a href="https://github.com/vprodan/dota-2-launcher/releases/latest"><img src="https://img.shields.io/github/v/release/vprodan/dota-2-launcher?label=release" alt="latest release"></a>
-<a href="https://github.com/vprodan/dota-2-launcher/releases"><img src="https://img.shields.io/github/downloads/vprodan/dota-2-launcher/total" alt="downloads"></a>
-<a href="LICENSE"><img src="https://img.shields.io/github/license/vprodan/dota-2-launcher" alt="license"></a>
-<img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Apple%20Silicon-lightgrey" alt="platform: macOS, Apple Silicon">
-</p>
+> [!IMPORTANT]
+> **This is a port, not the original.** Dota 2 Launcher is the work of **vprodan** (the "Dota 2 Launcher authors",
+> MIT): <https://github.com/vprodan/dota-2-launcher>. Every measurement, finding and design in this repository is
+> theirs and was made on an Apple Silicon Mac (M4 Pro). This fork, made from upstream commit `facfe92` (1.2.0), only
+> makes the app run on an Intel Mac: everything is built for x86_64, the shader caches are built for the GPU the game
+> uses on a dual-GPU MacBook Pro (the AMD Radeon), the experimental options that load code into the game are left
+> out, and the app never updates itself from upstream's (Apple Silicon) releases. What changed, how to install, back
+> up, measure and remove it: **[docs/INTEL-PORT.md](docs/INTEL-PORT.md)**. Please report problems with the port here,
+> not upstream.
+>
+> Below is upstream's README with the parts that differ for the port marked. Where it says "Dota 2 Launcher.app",
+> the port's app is "Dota 2 Launcher Intel.app", and its data folder is `~/Library/Application Support/Dota2LauncherIntel/`.
+> The two experimental options described below are not in the port.
 
 <p align="center">
 <a href="#install"><b>Install</b></a> ·
@@ -42,17 +48,21 @@ Every number has an entry in the [experiment log](docs/FINDINGS.md).</sub>
 
 ## Requirements
 
-- A Mac with Apple Silicon.
-- Rosetta 2. Dota 2 for macOS is an Intel (x86_64) program, and so are the app's helper tools, which load the game's
-  own MoltenVK.
-- macOS: the app is built for macOS 12.0 or later, but it has only been tested on macOS 27.2 on an M4 Pro.
+- **Port:** an Intel Mac. Everything in the app is x86_64 and runs natively; no Rosetta. Built for macOS 12.0 or
+  later; made for a MacBook Pro 2019 (Radeon Pro 5500M) on macOS 15.7.1, where it has not been measured yet.
+- *Upstream:* a Mac with Apple Silicon and Rosetta 2; tested only on macOS 27.2 on an M4 Pro.
 - Dota 2 installed through Steam (any Steam library folder; the app finds it from Steam's own records).
 
 ## Install
 
 ### 1. Get the app
 
-**Download:** get `Dota2Launcher-<version>.zip` from the
+**Port:** the port has no releases. Take the zip from the latest green run of this fork's **build** workflow
+(Actions > build > Artifacts > Dota2LauncherIntel), or build it as below; the steps, including the first start on
+macOS Sequoia, are in [docs/INTEL-PORT.md](docs/INTEL-PORT.md#install). Building also needs the .NET 11 SDK (the
+ValveResourceFormat CLI is built from source for x86_64).
+
+*Upstream:* get `Dota2Launcher-<version>.zip` from the
 [Releases page](https://github.com/vprodan/dota-2-launcher/releases/latest), unpack it and move
 `Dota 2 Launcher.app` to Applications. The app is not notarized by Apple (it is signed ad hoc), so macOS blocks the
 first start: open it once, close the warning, then allow it under System Settings > Privacy & Security > Open Anyway.
@@ -107,7 +117,10 @@ own Play button goes through the app. Steam accepts the quoted path (checked 202
 
 ### Updating the app
 
-Since 1.1.0 the app updates itself: the app menu's **Check for Updates...** (and, with **Update Automatically** on,
+**Port:** the app's own updates are turned off: it never checks for, downloads or installs another version, because
+upstream's releases are Apple Silicon builds. A new version of the port comes from a new build of this fork.
+
+*Upstream:* since 1.1.0 the app updates itself: the app menu's **Check for Updates...** (and, with **Update Automatically** on,
 a line in the main window) says whether a newer version exists, and **Install** downloads it from this project's GitHub releases, checks it and puts it in place of the running copy (the
 app's path stays the same, so a Steam launch option keeps working). It asks first, never installs by itself, and
 keeps the version before as a hidden copy next to the app (`.Dota 2 Launcher.previous.app`) until the next update.

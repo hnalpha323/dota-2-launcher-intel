@@ -1,7 +1,8 @@
 # Third-party notices
 
-Dota 2 Launcher.app contains programs built from these projects. Their licence texts are in the
-app under `Contents/Resources/licenses/`.
+Dota 2 Launcher Intel.app (the Intel port of Dota 2 Launcher by vprodan, https://github.com/vprodan/dota-2-launcher,
+MIT; its licence is `Contents/Resources/licenses/Dota2Launcher-LICENSE.txt`) contains programs built from these
+projects. Their licence texts are in the app under `Contents/Resources/licenses/`.
 
 | Component | Where it is used | Licence | Source |
 | --- | --- | --- | --- |
@@ -9,9 +10,11 @@ app under `Contents/Resources/licenses/`.
 | miniz | Compression inside Fossilize | MIT | https://github.com/richgel999/miniz |
 | RapidJSON | JSON handling inside Fossilize | MIT (with the notices in its licence file) | https://github.com/Tencent/rapidjson |
 | volk | Vulkan function loading inside Fossilize's replay tool | MIT | https://github.com/zeux/volk |
-| ValveResourceFormat CLI 21.1 (Source2Viewer-CLI) | Reads the game files for the rebuild (`Contents/Helpers/vrf/`, unmodified release build); its own third-party notices are in the licences folder | MIT | https://github.com/ValveResourceFormat/ValveResourceFormat |
+| ValveResourceFormat CLI 21.1 (Source2Viewer-CLI) | Reads the game files for the rebuild (`Contents/Helpers/vrf/`). Intel port: built unmodified from VRF's source at tag 21.1 (commit `942df5b37ebbde6153f6c488880b91d4bed003e6`) for `osx-x64`, self-contained, which includes the .NET runtime (MIT, https://github.com/dotnet/runtime) and the NuGet packages VRF references; VRF's own third-party notices are in the licences folder, with the hashes of the build | MIT | https://github.com/ValveResourceFormat/ValveResourceFormat |
 | Vulkan headers (Khronos) | Compile-time only (the copy inside Fossilize, `khronos/`) | Apache-2.0 OR MIT, used under MIT (`Vulkan-Headers-LICENSE.txt`, made by `make dist` from the headers' copyright line, as they carry no licence file) | https://github.com/KhronosGroup/Vulkan-Headers |
 | SPIRV-Headers (Khronos) | Compile-time only (headers inside Fossilize's replay tool) | MIT | https://github.com/KhronosGroup/SPIRV-Headers |
+
+The Intel port builds neither of the two experimental options below; they are listed as upstream has them.
 
 Only in an app built with `make kosmickrisp` (the experimental KosmicKrisp option, `Contents/Helpers/kosmickrisp/`;
 their licence texts are added to `Contents/Resources/licenses/` by `make dist` when the app carries them):

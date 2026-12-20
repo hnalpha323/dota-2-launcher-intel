@@ -1,5 +1,16 @@
 # Changelog
 
+## Intel port of 1.2.0 (unreleased; from upstream facfe92)
+
+- Runs natively on an Intel Mac: the launcher, its tests and every helper are x86_64; the ValveResourceFormat CLI 21.1
+  is built from its pinned source for osx-x64.
+- On a Mac with two GPUs the caches are built for the AMD GPU (cachetool chooses it; every replay and check uses that
+  device; `--gpus` shows it; the log names it).
+- Fossilize no longer picks up a Vulkan loader from /usr/local/lib instead of the game's MoltenVK.
+- No KosmicKrisp, no text libraries, no game-launch, no `-prewarm_panorama` (app or benchmark), no self-update.
+- Its own name, bundle identifier and data folder; texts that were Apple Silicon facts say so.
+  Details: docs/INTEL-PORT.md.
+
 ## 1.2.0 - 2026-12-03
 
 - The build has a second download address for HarfBuzz and Fontconfig (Linux From Scratch's archive, checked by the

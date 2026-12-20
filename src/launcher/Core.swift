@@ -4,8 +4,10 @@ import CryptoKit
 import Foundation
 
 let appVersion = "1.2.0"
-let appName = "Dota 2 Launcher"
-let projectPage = "https://github.com/vprodan/dota-2-launcher"
+let appName = buildAppName // Intel port: "Dota 2 Launcher Intel" (BuildInfo.swift, written by src/Makefile)
+let projectPage = "https://github.com/" + buildRepository // Intel port: this build's own repository (the fork)
+/// The original project this port is made from (About window, README).
+let upstreamPage = "https://github.com/vprodan/dota-2-launcher"
 
 /// Where the About window's "Third-party software and licences" leads: the notices a packaged app carries next to the
 /// licence texts (Contents/Resources/licenses/, put there by `make dist`), else the project's copy of the same file.
@@ -15,7 +17,7 @@ func thirdPartyNoticesURL(resources: URL? = Bundle.main.resourceURL) -> URL {
     }
     return URL(string: projectPage + "/blob/main/THIRD_PARTY_NOTICES.md")!
 }
-let releasesPage = projectPage + "/releases/latest" // README, "Install"
+let releasesPage = projectPage + "/actions/workflows/build.yml" // Intel port: the builds of the fork (it has no releases)
 let fm = FileManager.default
 /// The folder and preview flags of this run (LaunchFlags, Incremental.swift).
 let launchFlags = LaunchFlags.parse(Array(CommandLine.arguments.dropFirst()))
@@ -37,7 +39,8 @@ let gameLauncher = helper("game-launch")
 var appExecutablePath: String { Bundle.main.executablePath ?? Bundle.main.bundlePath + "/Contents/MacOS/Dota2Launcher" }
 
 /// Everything the app writes lives here (the game-file export, cache backups, logs). --data points elsewhere.
-let dataDir = folder("--data", NSHomeDirectory() + "/Library/Application Support/Dota2Launcher")
+/// Intel port: a folder of its own (Dota2LauncherIntel), so this app and an upstream copy never share caches or state.
+let dataDir = folder("--data", NSHomeDirectory() + "/Library/Application Support/Dota2LauncherIntel")
 let logFile = dataDir.appendingPathComponent("launcher.log")
 let stampFile = dataDir.appendingPathComponent("caches/stamp.txt")
 /// SHA-256 (first 8 bytes) of the blob the last rebuild installed, and a copy of it (kept only when the app's
@@ -482,7 +485,7 @@ func readResumePoint(plan: RebuildPlan, now: Stamp, stored: Stamp?) -> ResumePoi
 /// cachetool check: exit 0 the blob matches this GPU and MoltenVK, 1 it does not; anything else is an error of
 /// the check itself (logged; not a reason to rebuild for 45 minutes).
 func blobMismatch() -> String? {
-    let check = run(helper("cachetool").path, ["check", liveBlob.path], environment: ["DYLD_LIBRARY_PATH": gameBin.path])
+    let check = run(helper("cachetool").path, ["check", liveBlob.path], environment: gpuToolEnvironment(["DYLD_LIBRARY_PATH": gameBin.path]))
     if check.status == 1 { return "shader cache does not match this GPU / macOS" }
     if check.status != 0 { log("cachetool check failed (exit \(check.status)): \(check.output.suffix(200))") }
     return nil
@@ -617,18 +620,136 @@ func rebuildCaches(state: CacheState, progress: @escaping (RebuildProgress) -> V
 /// `readOnly` keeps the cache file as it is (FOSSILIZE_PIPELINE_CACHE_READONLY, patches/).
 func runReplay(_ replayer: URL, database: URL, cache: URL, extra: [String] = [], readOnly: Bool = false,
                compiled: @escaping (Int) -> Void) -> (status: Int32, compiled: Int, failedPipelines: Int, failedLibraries: Int) {
-    var env = ["DYLD_LIBRARY_PATH": gameBin.path, "MVK_CONFIG_SHADER_COMPRESSION_ALGORITHM": "3",
-               "MVK_CONFIG_PERFORMANCE_TRACKING": "1", "MVK_CONFIG_ACTIVITY_PERFORMANCE_LOGGING_STYLE": "1"]
+    // Intel port: DYLD_FALLBACK_LIBRARY_PATH (gpuToolEnvironment) keeps Fossilize's Vulkan loader search (volk) away from a
+    // libvulkan.dylib in /usr/local/lib (Homebrew on Intel, the LunarG SDK), so the game's own MoltenVK is the one loaded.
+    var env = gpuToolEnvironment(["DYLD_LIBRARY_PATH": gameBin.path, "MVK_CONFIG_SHADER_COMPRESSION_ALGORITHM": "3",
+               "MVK_CONFIG_PERFORMANCE_TRACKING": "1", "MVK_CONFIG_ACTIVITY_PERFORMANCE_LOGGING_STYLE": "1"])
     if readOnly { env["FOSSILIZE_PIPELINE_CACHE_READONLY"] = "1" }
     let counter = MarkerCounter(["Compile MTLFunctions into a pipeline", "Failed to create graphics pipeline", "Shader library compile failed"])
     let lock = NSLock()
-    let result = run(replayer.path, [database.path, "--on-disk-pipeline-cache", cache.path] + extra + ["--num-threads", "8"],
+    let chose = ReplayGPUWatch()
+    let result = run(replayer.path, [database.path, "--on-disk-pipeline-cache", cache.path] + extra + replayDeviceArguments()
+                     + ["--num-threads", "8"],
                      environment: env, work: true, keepOutput: false) { text in
-        lock.lock(); counter.feed(text); let count = counter.counts[0]; lock.unlock()
+        lock.lock(); counter.feed(text); let count = counter.counts[0]; chose.feed(text); lock.unlock()
         compiled(count)
     }
     lock.lock(); defer { lock.unlock() }
+    chose.report()
     return (result.status, counter.counts[0], counter.counts[1], counter.counts[2])
+}
+
+// MARK: - The GPU the caches are built for (Intel port)
+
+// A MacBook Pro with Intel UHD and AMD Radeon graphics has two Vulkan devices. The pipeline cache's header holds the
+// vendor and device ID (and MoltenVK's cache UUID), so a cache built on the GPU the game does not use is rejected by
+// the game. cachetool chooses the device (src/cachetool.c: the first AMD device, else the first that is not Intel,
+// else device 0) and the app hands that index to every replay (fossilize-replay --device-index) and to every other
+// cachetool run (CACHETOOL_DEVICE_INDEX), so all of them work on the same GPU. Override for tests or another Mac:
+// `defaults write <this app's bundle identifier> gpuIndex <n>`.
+
+/// One Vulkan device as the game's MoltenVK reports it (`cachetool devices`), in MoltenVK's order.
+struct VulkanDevice: Equatable {
+    let index: Int
+    let name: String
+    let vendorID: UInt32
+    let deviceID: UInt32
+    var vendorName: String {
+        switch vendorID { case 0x1002: return "AMD"; case 0x8086: return "Intel"; case 0x10DE: return "NVIDIA"; case 0x106B: return "Apple"
+        default: return String(format: "vendor %#x", vendorID) }
+    }
+}
+
+/// The override index, if one is set (the `gpuIndex` default; no environment variable, as the app's rule says).
+func gpuIndexOverride() -> Int? {
+    if UserDefaults.standard.object(forKey: "gpuIndex") != nil { let i = UserDefaults.standard.integer(forKey: "gpuIndex"); return i >= 0 ? i : nil }
+    return nil
+}
+
+/// `cachetool devices` parsed: every line "gpu #<i>: <name> vendor=<hex> device=<hex> uuid=<hex>" and "chosen=<i>".
+func parseVulkanDevices(_ output: String) -> (devices: [VulkanDevice], chosen: Int?) {
+    var devices: [VulkanDevice] = []
+    var chosen: Int?
+    func hex(_ text: Substring) -> UInt32? { text == "0" ? 0 : UInt32(text.hasPrefix("0x") ? text.dropFirst(2) : text, radix: 16) }
+    for line in output.split(whereSeparator: \.isNewline) {
+        if line.hasPrefix("chosen=") { chosen = Int(line.dropFirst(7)); continue }
+        guard line.hasPrefix("gpu #"), let colon = line.firstIndex(of: ":"), let index = Int(line[line.index(line.startIndex, offsetBy: 5)..<colon]),
+              let v = line.range(of: " vendor=", options: .backwards), let d = line.range(of: " device=", options: .backwards),
+              let u = line.range(of: " uuid=", options: .backwards), v.upperBound <= d.lowerBound, d.upperBound <= u.lowerBound,
+              let vendor = hex(line[v.upperBound..<d.lowerBound]), let device = hex(line[d.upperBound..<u.lowerBound]) else { continue }
+        let name = line[line.index(after: colon)..<v.lowerBound].trimmingCharacters(in: .whitespaces)
+        devices.append(VulkanDevice(index: index, name: name, vendorID: vendor, deviceID: device))
+    }
+    return (devices, chosen.flatMap { c in devices.contains { $0.index == c } ? c : nil })
+}
+
+/// The devices the game's MoltenVK reports and the one the caches are built for; read once per run of the app, only
+/// when the game is installed. `problem`: why no device could be read (the work then runs without an explicit index,
+/// as upstream does: MoltenVK's first device, which it orders high-power first).
+let vulkanDevices: (devices: [VulkanDevice], chosen: Int?, problem: String?) = {
+    guard fm.fileExists(atPath: moltenVK.path) else { return ([], nil, "Dota 2's MoltenVK was not found") }
+    guard fm.isExecutableFile(atPath: helper("cachetool").path) else { return ([], nil, "cachetool missing in the app bundle") }
+    var env = ["DYLD_LIBRARY_PATH": gameBin.path, "DYLD_FALLBACK_LIBRARY_PATH": "/usr/lib"]
+    if let forced = gpuIndexOverride() { env["CACHETOOL_DEVICE_INDEX"] = String(forced) }
+    let result = run(helper("cachetool").path, ["devices"], environment: env)
+    let parsed = parseVulkanDevices(result.output)
+    guard result.status == 0, let chosen = parsed.chosen else {
+        let why = "cachetool devices failed (exit \(result.status)): \(result.output.suffix(300))"
+        log("gpu: \(why)")
+        return (parsed.devices, nil, why)
+    }
+    let list = parsed.devices.map { "#\($0.index) \($0.name) (\($0.vendorName), device \(String(format: "%#x", $0.deviceID)))" }.joined(separator: "; ")
+    log("gpu: Vulkan devices of the game's MoltenVK: \(list); the caches are built for #\(chosen)" +
+        (gpuIndexOverride() != nil ? " (set by the gpuIndex default)" : ""))
+    return (parsed.devices, chosen, nil)
+}()
+
+/// The chosen device, if known.
+func chosenVulkanDevice() -> VulkanDevice? { vulkanDevices.chosen.flatMap { c in vulkanDevices.devices.first { $0.index == c } } }
+
+/// The replay's device argument (fossilize-replay --device-index); none when the device could not be read.
+func replayDeviceArguments() -> [String] { vulkanDevices.chosen.map { ["--device-index", String($0)] } ?? [] }
+
+/// The environment of a tool that loads the game's MoltenVK (cachetool, fossilize-replay): `base`, the chosen device for
+/// cachetool, and no /usr/local/lib in the library fallback path.
+func gpuToolEnvironment(_ base: [String: String]) -> [String: String] {
+    var env = base
+    env["DYLD_FALLBACK_LIBRARY_PATH"] = "/usr/lib"
+    if let chosen = vulkanDevices.chosen { env["CACHETOOL_DEVICE_INDEX"] = String(chosen) }
+    return env
+}
+
+/// The text for --info and --gpus: every device, the chosen one marked.
+func vulkanDevicesText() -> String {
+    if vulkanDevices.devices.isEmpty { return "unknown (\(vulkanDevices.problem ?? "no devices"))" }
+    return vulkanDevices.devices.map { d in
+        "#\(d.index) \(d.name) [\(d.vendorName) \(String(format: "%#06x", d.deviceID))]" + (d.index == vulkanDevices.chosen ? " <- caches built for this one" : "")
+    }.joined(separator: ", ")
+}
+
+/// Fossilize prints the GPU it uses ("Chose GPU:" then "  name: ..."): the first replay of a run logs it, and any replay
+/// whose GPU is not the chosen one logs a warning.
+final class ReplayGPUWatch {
+    private static var logged = false
+    private static let lock = NSLock()
+    private var buffer = ""
+    private var name: String?
+    func feed(_ text: String) {
+        guard name == nil, buffer.utf8.count < 16_384 else { return }
+        buffer += text
+        guard let chose = buffer.range(of: "Chose GPU:") else { return }
+        let after = buffer[chose.upperBound...]
+        guard let n = after.range(of: "name: "), let end = after[n.upperBound...].firstIndex(where: \.isNewline) else { return }
+        name = String(after[n.upperBound..<end]).trimmingCharacters(in: .whitespaces)
+    }
+    func report() {
+        guard let name = name else { return }
+        let expected = chosenVulkanDevice()?.name
+        ReplayGPUWatch.lock.lock(); defer { ReplayGPUWatch.lock.unlock() }
+        if let expected = expected, expected != name { log("gpu: WARNING: a replay ran on \(name), not on \(expected)") }
+        else if !ReplayGPUWatch.logged { log("gpu: replay runs on \(name)") }
+        ReplayGPUWatch.logged = true
+    }
 }
 
 /// Puts `source` in place of the live blob atomically: a copy next to it, then rename(2), so the game never
@@ -779,9 +900,9 @@ func primeGameLibraries() -> Bool {
     guard !isRunning("dota2") else { log("prime: Dota 2 is running"); return false }
     guard let exe = gameLengthExecutable(copying: helper("cachetool"), tag: "c") else { log("prime: no path of the game's length could be made"); return false }
     let start = Date()
-    let result = run(exe.path, ["prime", liveBlob.path], environment: [
+    let result = run(exe.path, ["prime", liveBlob.path], environment: gpuToolEnvironment([
         "DYLD_LIBRARY_PATH": gameBin.path, "MVK_CONFIG_SHADER_COMPRESSION_ALGORITHM": "3",
-    ], work: true)
+    ]), work: true)
     log("prime: exit \(result.status) in \(Int(Date().timeIntervalSince(start))) s (path length \(realPath(exe).utf8.count))")
     return result.status == 0
 }

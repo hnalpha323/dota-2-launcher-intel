@@ -32,6 +32,7 @@
 # HERO_INDEX=<n> puts the spectator camera on hero n (default 0; set by `workload fresh`).
 # MVK_* and MTL_* variables in the caller's environment are passed to the game and recorded.
 # ROSETTA_*, OBJC_* and SDL_* variables reach the game the same way and are recorded as other_env=.
+# PREWARM_PANORAMA=1 adds -prewarm_panorama (Intel port: off by default; upstream always added it).
 # CACHE_STATE=cold|warm and GAME_MODE=on|off|auto are only
 # recorded (run.txt cache_state= / game_mode=), for experiments/ab-compare.py: the script cannot
 # tell either by itself, so state them when they matter.
@@ -100,8 +101,11 @@ mkdir -p "$OUT" || die "cannot create $OUT"
 # With several Steam accounts on this Mac, set USERCFG to the right .../570/local/cfg folder.
 USERCFG=${USERCFG:-$(ls -d "$HOME/Library/Application Support/Steam/userdata"/*/570/local/cfg 2>/dev/null | head -1)}
 [ -z "$NOSTEAM" ] && [ -d "$USERCFG" ] && cp -Rp "$USERCFG" "$OUT/usercfg-before"
+# Intel port: no -prewarm_panorama unless PREWARM_PANORAMA=1. On the MacBook Pro (AMD Radeon Pro 5500M) this port is
+# for, the game began to fail at launch with VK_ERROR_DEVICE_LOST while that option was in its launch options.
 ARGS=(${STEAM_ARGS[@]+"${STEAM_ARGS[@]}"} -insecure -vulkan -novid -console -condebug +sv_lan 1 +sv_cheats 1
-    +@panorama_min_comp_layer_dimension 0 -prewarm_panorama)
+    +@panorama_min_comp_layer_dimension 0)
+[ "${PREWARM_PANORAMA:-}" = 1 ] && ARGS+=(-prewarm_panorama)
 SCENARIO=${SCENARIO:-replay}
 DEMOCFG=$GAME/dota/cfg/sdl_herodemo.cfg
 created_cfg=0 usercfg_checked=0

@@ -322,8 +322,8 @@ section("quality: level selection and the flip") {
     check(!keepParkedLevel(kept: q0, installed: q0, keptLevelNow: q0), "the level now installed: removed")
     check(!keepParkedLevel(kept: nil, installed: q0, keptLevelNow: q1), "no stamp kept: removed")
     check(levelChangeText(.same) == nil, "no text without a change")
-    check(levelChangeText(.rebuild(from: 0, to: 1))?.contains("(about half an hour on an M4 Pro") == true, "0 -> 1: says why and about how long (the first tier)")
-    check(levelChangeText(.rebuild(from: 1, to: 0))?.contains("(about 12 minutes on an M4 Pro") == true, "1 -> 0: says why and about how long (the first tier)")
+    check(levelChangeText(.rebuild(from: 0, to: 1))?.contains("(about half an hour on an M4 Pro (longer on Intel)") == true, "0 -> 1: says why and about how long (the first tier)")
+    check(levelChangeText(.rebuild(from: 1, to: 0))?.contains("(about 12 minutes on an M4 Pro (longer on Intel)") == true, "1 -> 0: says why and about how long (the first tier)")
     check(levelChangeText(.putBack(0))?.contains("put back") == true, "put back: says so")
 }
 
@@ -575,9 +575,9 @@ section("step weights: the measured lengths and the estimate texts from them") {
     check(aboutDuration(60) == "about a minute" && aboutDuration(24 * 60) == "about 24 minutes" && aboutDuration(30 * 60) == "about half an hour"
           && aboutDuration(42 * 60) == "about 40 minutes" && aboutDuration(60 * 60) == "about an hour" && aboutDuration(100 * 60) == "about 1 h 45 min",
           "rough lengths")
-    check(dueEstimateText(first0) == "A rebuild takes about 12 minutes on an M4 Pro, with Dota closed.", "the estimate before a rebuild")
+    check(dueEstimateText(first0) == "A rebuild takes about 12 minutes on an M4 Pro (longer on Intel), with Dota closed.", "the estimate before a rebuild")
     check(dueEstimateText(RebuildPlan(kind: .rest, quality: 1)).hasPrefix("Building the rest takes about 1 h 45 min"), "the estimate before the rest")
-    check(dueEstimateText(RebuildPlan(kind: .tierThenRest, quality: 1)) == "A rebuild takes about 2 h 15 min on an M4 Pro, the first part after about half an hour.",
+    check(dueEstimateText(RebuildPlan(kind: .tierThenRest, quality: 1)) == "A rebuild takes about 2 h 15 min on an M4 Pro (longer on Intel), the first part after about half an hour.",
           "the estimate before two steps")
 }
 
@@ -773,7 +773,7 @@ section("a stopped rebuild read before it runs: steps.txt, where it goes on, the
     for point in [at!, derived!, rest!, restReplay!] { check(stoppedText(point).count <= 90, "short enough for the small line: \(stoppedText(point))") }
     // the idle line: where a stopped rebuild stands, otherwise how long one takes; empty when none is due or Dota runs
     check(idleLineText(duePlan: tier, resume: at, canRebuild: true, gameRunning: false) == "Stopped at 53%; going on after pass 57.", "stopped")
-    check(idleLineText(duePlan: tier, resume: nil, canRebuild: true, gameRunning: false) == "A rebuild takes about 12 minutes on an M4 Pro, with Dota closed.",
+    check(idleLineText(duePlan: tier, resume: nil, canRebuild: true, gameRunning: false) == "A rebuild takes about 12 minutes on an M4 Pro (longer on Intel), with Dota closed.",
           "due, nothing kept")
     check(idleLineText(duePlan: nil, resume: nil, canRebuild: true, gameRunning: false) == nil, "nothing due: empty")
     check(idleLineText(duePlan: tier, resume: at, canRebuild: true, gameRunning: true) == nil, "Dota runs: empty")
@@ -1394,17 +1394,18 @@ section("Launch settings: the guide once, the confirmation, the merge, the threa
     let off = launchSettings(bool: { _ in false }, threads: 0)
     check(off == LaunchSettings() && !off.anyOn && launchSettingsArguments(off).isEmpty && launchSettingsEnvironment(off).isEmpty, "all off by default")
     let all = launchSettings(bool: { _ in true }, threads: 8)
-    check(launchSettingsArguments(all) == ["-novid", "-threads", "8", "-prewarm_panorama", "-console"], "every argument, in order")
+    check(launchSettingsArguments(all) == ["-novid", "-threads", "8", "-console"], "every argument, in order")
+    check(!launchSettingsArguments(all).contains("-prewarm_panorama"), "Intel port: -prewarm_panorama is never added")
     check(!launchSettingsArguments(all).contains("-prewarm") && !launchSettingsArguments(all).contains("+map_enable_background_maps"),
           "nothing the game's build does not have (FINDINGS 2026-12-02)")
     check(launchSettingsEnvironment(all) == ["MTL_HUD_ENABLED": "1"] && !launchSettingsArguments(LaunchSettings(metalHUD: true)).contains { $0.contains("MTL") },
           "the Metal HUD: the environment, not an argument")
     check(launchSettings(bool: { _ in false }, threads: -3).threads == 0, "a nonsense thread count is unset")
-    check(launchSwitches.map(\.key) == ["launchMetalHUD", "launchNovid", "launchPrewarmPanorama", "launchConsole"] &&
+    check(launchSwitches.map(\.key) == ["launchMetalHUD", "launchNovid", "launchConsole"] &&
           Set(launchSwitches.map(\.key)).count == launchSwitches.count, "the switches' keys, distinct")
     check(launchSwitches.allSatisfy { !$0.description.contains("\n") && $0.description.count <= 90 }, "one-line descriptions")
     // the merge with Steam's own options
-    check(mergeLaunchArguments(["-novid", "-console"], all) == ["-novid", "-console", "-threads", "8", "-prewarm_panorama"],
+    check(mergeLaunchArguments(["-novid", "-console"], all) == ["-novid", "-console", "-threads", "8"],
           "a flag Steam's options hold is not added twice")
     check(mergeLaunchArguments(["-threads", "6", "-high"], LaunchSettings(threads: 8)) == ["-high", "-threads", "8"], "the app's -threads replaces Steam's")
     check(mergeLaunchArguments(["-threads", "6"], LaunchSettings(novid: true)) == ["-threads", "6", "-novid"], "unset threads: Steam's stays")
@@ -1419,9 +1420,9 @@ section("Launch settings: the guide once, the confirmation, the merge, the threa
           == ["/gl", "/S/steamapps/common/dota 2 beta/game", "/s", "-", "-x", "-console"], "game-launch gets them too")
     // the threads popup and the texts
     let choices = launchThreadsChoices(logicalCPUs: 12)
-    check(choices.count == 13 && choices[0] == "Unset" && choices[1] == "1" && choices[8] == "8 (measured)" && choices[12] == "12", "Unset, then 1...12, 8 marked")
+    check(choices.count == 13 && choices[0] == "Unset" && choices[1] == "1" && choices[8] == "8" && choices[12] == "12", "Unset, then 1...12, none marked (Intel port)")
     check(launchThreadsChoices(logicalCPUs: 4) == ["Unset", "1", "2", "3", "4"], "a smaller Mac: no 8")
-    check(launchThreadsDescription(steam: nil).contains("Best measured: 8") && launchThreadsDescription(steam: 6).hasSuffix("Steam's options hold -threads 6; a choice here replaces it."),
+    check(launchThreadsDescription(steam: nil).contains("Not measured on Intel") && launchThreadsDescription(steam: 6).hasSuffix("Steam's options hold -threads 6; a choice here replaces it."),
           "the threads line, and Steam's own -threads")
     check(launchSettingsStatus(anyOn: false, state: .set).ok == nil, "none on: grey")
     check(launchSettingsStatus(anyOn: true, state: .set).ok == true && launchSettingsStatus(anyOn: true, state: .notSet).ok == false &&
@@ -2223,20 +2224,20 @@ section("app update: versions") {
 }
 
 /// A release answer in the API's form.
-func releaseJSON(tag: String = "v1.2.0", page: String = "https://github.com/vprodan/dota-2-launcher/releases/tag/v1.2.0",
+func releaseJSON(tag: String = "v1.2.0", page: String = "https://github.com/\(updateRepository)/releases/tag/v1.2.0",
                  assets: [[String: Any]]? = nil) -> Data {
     let zip: [String: Any] = ["name": "Dota2Launcher-1.2.0.zip", "size": 76_547_009,
-                              "browser_download_url": "https://github.com/vprodan/dota-2-launcher/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
+                              "browser_download_url": "https://github.com/\(updateRepository)/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
                               "digest": "sha256:287AE86A8F9864A1AA2920D72B9301062CF66E3DC3821A351FAEEA57676F1940"]
     let pango: [String: Any] = ["name": "pango-1.36.8.tar.xz", "size": 1_033_528,
-                                "browser_download_url": "https://github.com/vprodan/dota-2-launcher/releases/download/v1.2.0/pango-1.36.8.tar.xz",
+                                "browser_download_url": "https://github.com/\(updateRepository)/releases/download/v1.2.0/pango-1.36.8.tar.xz",
                                 "digest": "sha256:18dbb51b8ae12bae0ab7a958e7cf3317c9acfc8a1e1103ec2f147164a0fc2d07"]
     let top: [String: Any] = ["tag_name": tag, "html_url": page, "body": "notes", "assets": assets ?? [pango, zip]]
     return try! JSONSerialization.data(withJSONObject: top)
 }
 func zipAsset(_ change: (inout [String: Any]) -> Void) -> [[String: Any]] {
     var a: [String: Any] = ["name": "Dota2Launcher-1.2.0.zip", "size": 1000,
-                            "browser_download_url": "https://github.com/vprodan/dota-2-launcher/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
+                            "browser_download_url": "https://github.com/\(updateRepository)/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
                             "digest": "sha256:" + String(repeating: "ab", count: 32)]
     change(&a)
     return [a]
@@ -2247,23 +2248,23 @@ section("app update: the release answer, also hostile ones") {
     check(good.problem == nil && good.release?.version == "1.2.0" && good.release?.tag == "v1.2.0", "the version from the tag")
     check(good.release?.zipName == "Dota2Launcher-1.2.0.zip" && good.release?.zipBytes == 76_547_009, "the zip asset, not the Pango source")
     check(good.release?.sha256 == "287ae86a8f9864a1aa2920d72b9301062cf66e3dc3821a351faeea57676f1940", "the digest in lowercase hex")
-    check(good.release?.page == "https://github.com/vprodan/dota-2-launcher/releases/tag/v1.2.0", "the release page")
+    check(good.release?.page == "https://github.com/\(updateRepository)/releases/tag/v1.2.0", "the release page")
     check(parseRelease(releaseJSON(assets: [])).release?.zipURL == nil, "no assets: a release without a zip")
     check(parseRelease(releaseJSON(assets: zipAsset { $0["digest"] = nil })).release.map { $0.zipURL != nil && $0.sha256 == nil } == true,
           "a missing digest: the zip is known, the digest is not (the install refuses)")
     for bad in ["sha256:abc", "md5:" + String(repeating: "ab", count: 16), "sha256:" + String(repeating: "zz", count: 32), "SHA256:" + String(repeating: "ab", count: 32)] {
         check(parseRelease(releaseJSON(assets: zipAsset { $0["digest"] = bad })).release?.sha256 == nil, "a malformed digest is none: \(bad)")
     }
-    let hostileURLs = ["https://evil.example/vprodan/dota-2-launcher/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
-                       "http://github.com/vprodan/dota-2-launcher/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
+    let hostileURLs = ["https://evil.example/\(updateRepository)/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
+                       "http://github.com/\(updateRepository)/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
                        "https://github.com/someone/else/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
-                       "https://github.com/vprodan/dota-2-launcher/releases/download/v1.1.0/Dota2Launcher-1.2.0.zip",
-                       "https://github.com.evil.example/vprodan/dota-2-launcher/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
-                       "https://user@github.com/vprodan/dota-2-launcher/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
-                       "https://github.com:8443/vprodan/dota-2-launcher/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
-                       "https://github.com/vprodan/dota-2-launcher/releases/download/v1.2.0/../../../x/Dota2Launcher-1.2.0.zip",
-                       "https://github.com/vprodan/dota-2-launcher/releases/download/v1.2.0/%2e%2e/Dota2Launcher-1.2.0.zip",
-                       "https://github.com/vprodan/dota-2-launcher/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip?x=1",
+                       "https://github.com/\(updateRepository)/releases/download/v1.1.0/Dota2Launcher-1.2.0.zip",
+                       "https://github.com.evil.example/\(updateRepository)/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
+                       "https://user@github.com/\(updateRepository)/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
+                       "https://github.com:8443/\(updateRepository)/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip",
+                       "https://github.com/\(updateRepository)/releases/download/v1.2.0/../../../x/Dota2Launcher-1.2.0.zip",
+                       "https://github.com/\(updateRepository)/releases/download/v1.2.0/%2e%2e/Dota2Launcher-1.2.0.zip",
+                       "https://github.com/\(updateRepository)/releases/download/v1.2.0/Dota2Launcher-1.2.0.zip?x=1",
                        "file:///tmp/Dota2Launcher-1.2.0.zip", "not a url"]
     for url in hostileURLs {
         check(parseRelease(releaseJSON(assets: zipAsset { $0["browser_download_url"] = url })).release?.zipURL == nil, "a download not on github.com's release path: \(url)")
@@ -2282,11 +2283,11 @@ section("app update: the release answer, also hostile ones") {
     }
     check(parseRelease(Data("not json".utf8)).problem == "the answer could not be read" && parseRelease(Data("[1]".utf8)).release == nil &&
           parseRelease(Data("{}".utf8)).problem == "the answer names no release", "unreadable answers")
-    check(parseRelease(releaseJSON(page: "https://evil.example/x")).release?.page == "https://github.com/vprodan/dota-2-launcher/releases" &&
-          parseRelease(releaseJSON(page: "javascript:alert(1)")).release?.page == "https://github.com/vprodan/dota-2-launcher/releases",
+    check(parseRelease(releaseJSON(page: "https://evil.example/x")).release?.page == "https://github.com/\(updateRepository)/releases" &&
+          parseRelease(releaseJSON(page: "javascript:alert(1)")).release?.page == "https://github.com/\(updateRepository)/releases",
           "a page not on github.com under the repository: the repository's releases instead")
-    check(releasePageURL("https://github.com/vprodan/dota-2-launcher/releases", repository: updateRepository) == "https://github.com/vprodan/dota-2-launcher/releases" &&
-          releasePageURL("https://github.com/vprodan/dota-2-launcher-evil/releases/x", repository: updateRepository) == "https://github.com/vprodan/dota-2-launcher/releases",
+    check(releasePageURL("https://github.com/\(updateRepository)/releases", repository: updateRepository) == "https://github.com/\(updateRepository)/releases" &&
+          releasePageURL("https://github.com/\(updateRepository)-evil/releases/x", repository: updateRepository) == "https://github.com/\(updateRepository)/releases",
           "the page's prefix is the repository itself")
     check(updateRedirectAllowed(URL(string: "https://release-assets.githubusercontent.com/github-production-release-asset/1/x?sig=y"), api: false) &&
           updateRedirectAllowed(URL(string: "https://objects.githubusercontent.com/x"), api: false) &&

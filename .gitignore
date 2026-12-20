@@ -5,6 +5,8 @@
 
 # The ValveResourceFormat CLI `make` downloads (bundled into the app); vendor/Fossilize is a tracked submodule
 vendor/vrf/
+# Intel port: the ValveResourceFormat source while `make vrf` builds the CLI from it
+vendor/vrf-src/
 # The experimental KosmicKrisp driver's sources and build (`make kosmickrisp`, src/kosmickrisp/build-driver.sh)
 vendor/kosmickrisp/
 # The experimental text libraries' sources, build and output (`make textlibs`, src/textlibs/build.sh)

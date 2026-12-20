@@ -49,9 +49,9 @@ let textLibsNames: [String] = (try? String(contentsOf: textLibsLibrariesFile, en
 
 /// Whether this copy of the app carries the option (the libraries libraries.txt names, the list they were checked
 /// against, the launcher).
-let textLibsPresent = !textLibsNames.isEmpty &&
-    (textLibsNames.map { textLibsHelpers.appendingPathComponent($0) } + [textLibsKnownFile, gameLauncher])
-    .allSatisfy { fm.fileExists(atPath: $0.path) }
+/// Intel port: never. This build bundles no text libraries or game-launch (src/Makefile), and the option loads code into
+/// the game, which the port does not do. With this false there is no row and the game never starts with them.
+let textLibsPresent = false
 
 /// known.txt, read once per run of the app (it is in the bundle). nil: not readable.
 let textLibsKnown: [String: String]? = (try? String(contentsOf: textLibsKnownFile, encoding: .utf8)).map(textLibsKnownParse)
@@ -536,7 +536,7 @@ final class TextLibsFeature: WindowFeature {
     }
 
     override class func register() {
-        guard textLibsPresent || previewState != nil else { return } // an app without the libraries: no row
+        guard textLibsPresent else { return } // Intel port: never a row, not even in the preview
         WindowRows.add(.advanced, group: "Text libraries (experimental)", column: .full, order: 40) { context in
             let note = rowNote(textLibsNote(textLibsNames), lines: 3, width: context.width)
             let box = rowSwitch("Use the optimised text libraries (experimental)",

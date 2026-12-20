@@ -49,7 +49,7 @@ final class AppUpdater {
     /// time checking only when due (updateCheckDue). Nothing in the preview.
     func attach(_ launcher: Launcher) {
         self.launcher = launcher
-        guard !previewMode, timer == nil else { return }
+        guard appUpdatesEnabled, !previewMode, timer == nil else { return } // Intel port: never
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.checkIfDue() }
         timer = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in self?.checkIfDue() }
     }
@@ -64,7 +64,7 @@ final class AppUpdater {
     /// One check off the main thread (Check for Updates..., or due); the result is kept and shown. `then`: on the main
     /// thread once this check has ended (not called when a check already runs).
     func check(then: (() -> Void)? = nil) {
-        guard !checking, !previewMode else { return }
+        guard appUpdatesEnabled, !checking, !previewMode else { return } // Intel port: never
         checking = true
         changed()
         let previous = record
@@ -128,6 +128,7 @@ func storeCheck(_ previous: AppUpdateRecord?, _ found: (release: ReleaseInfo?, f
 /// The window's line while a newer version is known, with what its links do: "Install" (the gate and the confirmation)
 /// and "What's new" (the release page) (main.swift, updateWarnings).
 func appUpdateMainLine() -> (text: String, open: (() -> Void)?, install: (() -> Void)?)? {
+    guard appUpdatesEnabled else { return nil } // Intel port: no update line
     let record = AppUpdater.shared.record
     guard AppUpdater.shared.installing == nil else { return nil } // the bar and the text line say it then
     guard let text = updateMainLine(record, current: appVersion), let rel = newerRelease(record, current: appVersion) else { return nil }
@@ -246,6 +247,7 @@ private func runRequest(_ url: URL, _ request: UpdateRequest, timeout: TimeInter
 
 /// GET the latest release (15 s, at most 2 MB): the parsed release, or why there is none.
 func fetchLatestRelease() -> (release: ReleaseInfo?, failure: String?) {
+    guard appUpdatesEnabled else { return (nil, appUpdatesOffText) } // Intel port: no request is ever made
     let request = UpdateRequest(api: true, limit: 2_000_000, file: nil)
     runRequest(updateAPI, request, timeout: 15, resource: 30)
     if let failure = request.failure { return (nil, failure) }
@@ -264,6 +266,7 @@ enum UpdateSource { case download(URL), local(URL) }
 /// in every case. `failSwap` (tests only) makes the second move of the swap fail, to show that the old app goes back.
 func installUpdate(_ rel: ReleaseInfo, source: UpdateSource, bundle: URL, failSwap: Bool = false,
                    progress: @escaping (RebuildProgress) -> Void) -> String? {
+    guard appUpdatesEnabled else { return appUpdatesOffText } // Intel port: nothing is ever installed over this app
     guard let name = rel.zipName, let expected = rel.zipBytes, let digest = rel.sha256 else { return "the release has no zip with a digest" }
     func interrupted() -> String? { Work.stopped ? "stopped" : isRunning("dota2") ? "Dota 2 is running" : nil }
     if let stop = interrupted() { return stop }
@@ -446,6 +449,7 @@ final class AppUpdateMenu: NSObject, NSMenuDelegate {
     /// Adds the items to the app menu after About (its delegate updates them each time it opens) and starts the daily check.
     func install(in menu: NSMenu, at index: Int, launcher: Launcher) {
         self.launcher = launcher
+        guard appUpdatesEnabled else { return } // Intel port: no update items in the app menu
         AppUpdater.shared.attach(launcher)
         for item in [check, automatic] { item.target = self }
         automatic.toolTip = updateCheckTip
@@ -500,7 +504,7 @@ final class AppUpdateFeature {
     /// Install <version>: the gate (a sheet says what to do first), the confirmation, then the install as the window's
     /// work; on success the new version is opened and this one quits.
     static func installClicked(_ launcher: Launcher) {
-        guard launcher.stopping == nil, AppUpdater.shared.installing == nil,
+        guard appUpdatesEnabled, launcher.stopping == nil, AppUpdater.shared.installing == nil,
               let rel = newerRelease(AppUpdater.shared.record, current: appVersion) else { return }
         if let block = gate(launcher), !(previewMode && block != .noNewer) {
             if let help = updateBlockHelp(block, page: rel.page) { showHelp(help, on: launcher.window) }
@@ -583,6 +587,7 @@ final class AppUpdateFeature {
 /// window's install with a local zip and a release record in the API's form, then the new version opened as the window
 /// opens it, with --info and the folder flags, its output shown.
 func appUpdateCommand(_ action: String, _ arguments: [String]) -> Never {
+    guard appUpdatesEnabled else { print(appUpdatesOffText); exit(action == "--update-check" ? 0 : 2) } // Intel port
     switch action {
     case "--update-check":
         print("current: \(appVersion)")

@@ -398,6 +398,12 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let link = NSMutableAttributedString(string: projectPage.replacingOccurrences(of: "https://", with: ""), attributes: [
             .link: URL(string: projectPage)!, .font: NSFont.systemFont(ofSize: 11), .paragraphStyle: centered,
         ])
+        // Intel port: credit the original project and its author
+        link.append(NSAttributedString(string: "\n\nIntel port of Dota 2 Launcher by vprodan (the Dota 2 Launcher authors):\n",
+                                       attributes: [.font: NSFont.systemFont(ofSize: 11), .paragraphStyle: centered]))
+        link.append(NSAttributedString(string: upstreamPage.replacingOccurrences(of: "https://", with: ""), attributes: [
+            .link: URL(string: upstreamPage)!, .font: NSFont.systemFont(ofSize: 11), .paragraphStyle: centered,
+        ]))
         // the third-party notices: the file a packaged app carries (make dist), else the project's copy
         link.append(NSAttributedString(string: "\n\n", attributes: [.font: NSFont.systemFont(ofSize: 11), .paragraphStyle: centered]))
         link.append(NSAttributedString(string: "Third-party software and licences", attributes: [
@@ -420,7 +426,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 288),
                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false // closing hides it (applicationShouldHandleReopen shows it again)
-        window.title = previewMode ? "Dota 2 Launcher (preview)" : "Dota 2 Launcher"
+        window.title = previewMode ? "\(appName) (preview)" : appName
         let view = window.contentView!
         view.addSubview(top)
         func add(_ control: NSView, _ frame: NSRect) { control.frame = frame; top.addSubview(control) }
@@ -866,7 +872,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         updateWarnings()
         let status = statusInputs
         // KosmicKrisp on (in an app that carries it, or its preview): the Shader Cache row shows its cache
-        let kk = (kosmicKrispPresent || KosmicKrispFeature.previewState != nil) && state.gameFound ? kosmicKrispInputs(self) : nil
+        let kk = kosmicKrispPresent && state.gameFound ? kosmicKrispInputs(self) : nil // Intel port: never
         setStatus(0, gameStatusRow(status))
         setStatus(1, shaderCacheStatusRow(status, kosmicKrisp: kk))
         setStatus(2, metalStatusRow(metalInputs(status)))
@@ -1416,6 +1422,7 @@ func otherCopyOfAppRuns() -> Bool {
 /// the game's arguments. nil: neither takes effect, and the app starts Steam's command unchanged. Each option logs why it
 /// does not take effect when it is on (kosmicKrispRunFolder, textLibsFolder).
 func gameLaunchCommand(_ command: [String], viaSteamOption: Bool, kosmicKrisp: Bool = true) -> [String]? {
+    guard kosmicKrispPresent || textLibsPresent else { return nil } // Intel port: neither option exists; Steam's command as it came
     let shim = kosmicKrisp ? kosmicKrispRunFolder(command, viaSteamOption: viaSteamOption) : nil
     let libraries = textLibsFolder(command, viaSteamOption: viaSteamOption)
     guard shim != nil || libraries != nil, let (game, arguments) = steamGameCommand(command) else { return nil }
@@ -1444,6 +1451,8 @@ let usage = "usage: Dota2Launcher [--quiet] [game command...]   (the window; --a
     "       Dota2Launcher --info | --rebuild   (no window; the rebuild derives the pipelines from the game files and\n" +
     "       installs the first tier: about 12 min, about half an hour at shader quality 1; the full set is the window's\n" +
     "       \"Build the full set\")\n" +
+    "       Dota2Launcher --gpus   (Intel port: the GPUs the game's MoltenVK reports and the one the caches are built for;\n" +
+    "       override with `defaults write <bundle id> gpuIndex <n>`)\n" +
     "       Dota2Launcher --prepare   (Invoker export and rules only: no replay, nothing installed)\n" +
     "       Dota2Launcher --repair   (put back the shader cache the last rebuild installed, if it changed)\n" +
     "       Dota2Launcher --clean [remove]   (remove the shader caches the app built: its file in the game, Apple's Metal\n" +
@@ -1524,6 +1533,7 @@ func commandLine(_ action: String) -> Never {
         print("shader cache: " + (state.gameFound ? "\(state.blobBytes) bytes; \(state.rebuildReason.map { "rebuild due: \($0)" } ?? "valid")" +
               (state.rebuildReason == nil ? state.tierOnly.map { "; \(tierOnlyText($0))" } ?? "" : "") : "-"))
         print("metal cache: \(state.metalPresent ? "present" : "empty"), libraries \(metalLibraryBytes()) bytes")
+        if state.gameFound { print("gpu (Vulkan devices of the game's MoltenVK): \(vulkanDevicesText())") }
         print("rebuild: \(rebuildWayName)\(state.unavailable.map { "; cannot run: \($0)" } ?? "")")
         if let due = state.updateDue { print("update check: due, \(due)") }
         print("shader quality: \(shaderQuality()) in video.txt; caches for \(storedStamp()?.set("quality") ?? "-"); kept for another level: \(keptLevelsText())")
@@ -1540,6 +1550,11 @@ func commandLine(_ action: String) -> Never {
         print("engine table: \(engineTableText())")
         print("first start: \(pendingFirstStart().map { "pending, the game compiles about \($0) bytes of new shaders once" } ?? "nothing pending")")
         exit(0)
+    case "--gpus": // Intel port: the Vulkan devices of the game's MoltenVK and the one the caches are built for (Core.swift)
+        guard state.gameFound || fm.fileExists(atPath: moltenVK.path) else { print("Dota 2 was not found (looked at \(game.path))"); exit(1) }
+        print(vulkanDevicesText())
+        if let d = chosenVulkanDevice() { print("chosen: #\(d.index) \(d.name), vendor \(String(format: "%#06x", d.vendorID)), device \(String(format: "%#06x", d.deviceID))") }
+        exit(vulkanDevices.chosen == nil ? 1 : 0)
     case "--rebuild", "--update":
         stopWorkWhenGameAppears()
         if action == "--update" && !state.restoreBlob && !state.levelPlan.isPutBack && state.rebuildReason == nil && state.updateDue == nil { print("nothing due"); exit(0) }
@@ -1859,7 +1874,7 @@ while let first = arguments.first, first.hasPrefix("--") {
     case "--preview": // the window with no side effect (Launcher.startPreview); no window restoration either
         previewMode = true
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
-    case "--info", "--rebuild", "--prepare", "--derive", "--repair", "--clean", "--update", "--fingerprint", "--plan", "--diff", "--delta-run", "--tier-run",
+    case "--info", "--gpus", "--rebuild", "--prepare", "--derive", "--repair", "--clean", "--update", "--fingerprint", "--plan", "--diff", "--delta-run", "--tier-run",
          "--kosmickrisp", "--metal", "--textlibs":
         commandLine(first)
     case "--update-check", "--update-from": // the app's own update (AppUpdate.swift): the check; the install test, with --data only

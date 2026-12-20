@@ -1322,9 +1322,9 @@ func dueEstimateText(_ plan: RebuildPlan) -> String {
     let all = aboutDuration(plan.total)
     switch plan.kind {
     case .tierThenRest:
-        return "A rebuild takes \(all) on an M4 Pro, the first part after \(aboutDuration(RebuildPlan(kind: .firstTier, quality: plan.quality).total))."
-    case .rest: return "Building the rest takes \(all) on an M4 Pro, with Dota closed."
-    case .firstTier, .oneStep, .updateCheck, .delta, .putBack, .blob: return "A rebuild takes \(all) on an M4 Pro, with Dota closed."
+        return "A rebuild takes \(all) on an M4 Pro (longer on Intel), the first part after \(aboutDuration(RebuildPlan(kind: .firstTier, quality: plan.quality).total))."
+    case .rest: return "Building the rest takes \(all) on an M4 Pro (longer on Intel), with Dota closed."
+    case .firstTier, .oneStep, .updateCheck, .delta, .putBack, .blob: return "A rebuild takes \(all) on an M4 Pro (longer on Intel), with Dota closed."
     }
 }
 
@@ -1386,7 +1386,7 @@ func levelChangeText(_ plan: LevelPlan, mode: RebuildMode = .firstTier) -> Strin
             ? "Your Dota video settings now use the higher shader quality (shadows, ambient occlusion, deferred lighting or high-quality water)."
             : "Your Dota video settings no longer use the higher shader quality (shadows, ambient occlusion, deferred lighting and high-quality water are off)."
         return "\(why) Dota then draws with other shader variants than the caches hold, so a shader rebuild for these settings is due " +
-            "(\(rebuildEstimate(quality: to, mode: mode)) on an M4 Pro, with Dota closed). Until it has run, effects stutter the first time they appear."
+            "(\(rebuildEstimate(quality: to, mode: mode)) on an M4 Pro (longer on Intel), with Dota closed). Until it has run, effects stutter the first time they appear."
     }
 }
 
@@ -1539,7 +1539,7 @@ func tierEstimate(quality: Int) -> (first: String, rest: String) {
 func tierText(_ s: TierState, quality: Int) -> String {
     let rest = max(0, s.full - s.tier)
     return "The first part of the shaders is installed (\(s.tier) of \(s.full) pipelines, the ones Dota draws most), so Dota can be " +
-        "played. The full set was asked for: the other \(rest) are still to build (\(tierEstimate(quality: quality).rest) on an M4 Pro, " +
+        "played. The full set was asked for: the other \(rest) are still to build (\(tierEstimate(quality: quality).rest) on an M4 Pro (longer on Intel), " +
         "with Dota closed)."
 }
 

@@ -40,8 +40,11 @@ let kosmicKrispLog = kosmicKrispDir.appendingPathComponent("shim.log")
 let kosmicKrispFailedFile = kosmicKrispDir.appendingPathComponent("failed.txt")
 func kosmicKrispMesaDir(_ driver: String) -> URL { kosmicKrispDir.appendingPathComponent("mesa-\(driver)") }
 
-/// Whether this copy of the app carries the option (all four helpers).
-let kosmicKrispPresent = [kosmicKrispShim, gameLauncher, kosmicKrispLoader, kosmicKrispDriver].allSatisfy { fm.fileExists(atPath: $0.path) }
+/// Whether this copy of the app carries the option. Intel port: never. This build bundles no KosmicKrisp driver, shim or
+/// game-launch (src/Makefile), and the option loads code into the game, which the port does not do; the code stays only
+/// because the default mode's Metal-folder bookkeeping shares it. With this false there is no row, no build and no start
+/// on KosmicKrisp, whatever an earlier setting says.
+let kosmicKrispPresent = false
 
 /// The driver's identity (its SHA-256, first 8 bytes) and the macOS build: once per run of the app (the driver is in the
 /// bundle; a macOS update restarts the app).
@@ -460,7 +463,7 @@ final class KosmicKrispFeature: WindowFeature {
     }
 
     override class func register() {
-        guard kosmicKrispPresent || previewState != nil else { return } // an app without the driver: no row
+        guard kosmicKrispPresent else { return } // Intel port: never a row, not even in the preview
         WindowRows.add(.advanced, group: "KosmicKrisp (experimental)", column: .full, order: 30) { context in
             let note = rowNote(kosmicKrispNote(), lines: 4, width: context.width)
             let box = rowSwitch("Use KosmicKrisp (experimental)", tip: "Off by default. Takes effect at the next start of the game through Steam's launch option, once Rebuild shaders has built its cache.",
