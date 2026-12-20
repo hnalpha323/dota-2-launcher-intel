@@ -15,7 +15,7 @@ all: bin/cachetool bin/fozsynth launcher
 # the tests read them). FORK_REPO is <owner>/<repo> on GitHub (CI passes $GITHUB_REPOSITORY); by default the origin
 # remote of this clone. The bundle identifier differs from upstream's (io.github.vprodan.dota-2-launcher), so macOS keeps
 # this app's settings apart and nobody confuses the two.
-FORK_REPO ?= $(or $(shell git remote get-url origin 2>/dev/null | sed -n 's#^.*github\.com[:/]\([^/]*/[^/.]*\)\(\.git\)\{0,1\}$$#\1#p'),unknown/dota-2-launcher)
+FORK_REPO ?= $(or $(shell git remote get-url origin 2>/dev/null | sed -n 's|^.*github\.com[:/]\([^/]*/[^/.]*\)\(\.git\)\{0,1\}$$|\1|p'),unknown/dota-2-launcher)
 # a clone of upstream itself is not the port's repository: no links or bundle identifier of upstream's in this build
 ifeq ($(FORK_REPO),vprodan/dota-2-launcher)
 override FORK_REPO := unknown/dota-2-launcher

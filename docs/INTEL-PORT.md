@@ -90,7 +90,7 @@ Intel, and every API newer than macOS 12 is behind `#available` (the Swift compi
 
 ## Install
 
-1. In your fork on GitHub: Actions > build > the latest green run > Artifacts > **Dota2LauncherIntel**. Unzip it (it
+1. On GitHub, https://github.com/hnalpha323/dota-2-launcher-intel: Actions > build > the latest green run > Artifacts > **Dota2LauncherIntel**. Unzip it (it
    holds `Dota2LauncherIntel-<version>.zip` and its `.sha256`); check the hash, then unzip the inner zip:
    `cd ~/Downloads/Dota2LauncherIntel && shasum -a 256 -c *.sha256 && ditto -x -k Dota2LauncherIntel-*.zip .`
 2. Move `Dota 2 Launcher Intel.app` to `/Applications`.
@@ -136,7 +136,7 @@ Offline only (docs/offline-testing.md): Steam > Go Offline first; `bench.sh` ref
 1920x1200), so leave them as you play.
 
 1. A replay: in Dota (online, before going offline) download the replay of a recent match with big fights; it lands in
-   `game/dota/replays/<match id>.dem`. Copy it to `.local/replays/` of a clone of your fork. A replay stops playing
+   `game/dota/replays/<match id>.dem`. Copy it to `.local/replays/` of a clone of this repository. A replay stops playing
    after a Dota update, so measure before and after on the same game build.
 2. Find a fight window (frame counters are about half of replay ticks): one long run, then the frames that hitch:
    `DEMO=.local/replays/<id>.dem PLAY_FIRST=<a> PLAY_LAST=<a+12000> FIGHT_FIRST=<a+150> FIGHT_LAST=<a+11850> experiments/bench.sh --i-am-offline scout`
@@ -177,4 +177,4 @@ puts back exactly what was there before.
 ## Building it yourself
 
 `make dist DOTNET=<.NET root with SDKs 9 and 11> FORK_REPO=<owner>/<repo>` on a Mac with Xcode 26, cmake and ninja;
-or push to the fork and let Actions build it.
+or push to this repository and let Actions build it.
